@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>☕ 咖啡店社团排班系统 - 管理端</title>
+    <link rel="stylesheet" href="css/style.css">
+    <!-- SheetJS库 for Excel导出 -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- html2canvas库 for PNG导出 -->
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>☕ 咖啡店社团排班系统</h1>
+            <p class="subtitle">管理端</p>
+        </header>
+
+        <!-- 操作按钮区 -->
+        <section class="card action-card">
+            <div class="actions">
+                <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">
+                    📥 导入学生数据
+                </button>
+                <input
+                    type="file"
+                    id="fileInput"
+                    accept=".json"
+                    style="display: none"
+                    onchange="handleFileUpload(event)"
+                />
+
+                <button class="btn btn-secondary" onclick="document.getElementById('batchFileInput').click()">
+                    📦 批量导入
+                </button>
+                <input
+                    type="file"
+                    id="batchFileInput"
+                    accept=".json"
+                    multiple
+                    style="display: none"
+                    onchange="handleBatchImport(event)"
+                />
+
+                <button class="btn btn-primary" onclick="openConfigModal()">
+                    ⚙️ 排班配置
+                </button>
+
+                <button class="btn btn-warning" onclick="generateSchedule()">
+                    🔄 生成排班
+                </button>
+
+                <button class="btn btn-info" onclick="exportSchedule()" id="btnExportCsv" disabled>
+                    📊 导出CSV
+                </button>
+
+                <button class="btn btn-info" onclick="exportScheduleJson()" id="btnExportJson" disabled>
+                    📄 导出JSON
+                </button>
+
+                <button class="btn btn-info" onclick="exportScheduleToPng()" id="btnExportPng" disabled>
+                    🖼️ 导出PNG
+                </button>
+
+                <button class="btn btn-danger" onclick="clearAll()">
+                    🗑️ 清空数据
+                </button>
+            </div>
+        </section>
+
+        <!-- 排班配置弹窗 -->
+        <div id="configModal" class="modal" style="display: none;">
+            <div class="modal-content modal-lg">
+                <div class="modal-header">
+                    <h3>⚙️ 排班参数配置</h3>
+                    <button class="modal-close" onclick="closeConfigModal()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="config-section">
+                        <h4>👥 人员配置</h4>
+                        <div class="config-row">
+                            <label>每店每时段最少人数：</label>
+                            <input type="number" id="configMinPeople" min="1" max="5" value="1">
+                        </div>
+                        <div class="config-row">
+                            <label>每店每时段最多人数：</label>
+                            <input type="number" id="configMaxPeople" min="1" max="5" value="3">
+                        </div>
+                        <div class="config-row">
+                            <label>每人每周最多班次：</label>
+                            <input type="number" id="configMaxShiftsPerWeek" min="0" max="20" value="12">
+                            <span class="config-hint">（0表示无限制）</span>
+                        </div>
+                        <div class="config-row">
+                            <label>每人每天最多班次：</label>
+                            <input type="number" id="configMaxShiftsPerDay" min="1" max="14" value="3">
+                            <span class="config-hint">（防止一天连着值班太多）</span>
+                        </div>
+                        <div class="config-row">
+                            <label>最多连续值班天数：</label>
+                            <input type="number" id="configMaxConsecutiveDays" min="1" max="7" value="3">
+                        </div>
+                        <div class="config-row">
+                            <label>每店每周最少班次：</label>
+                            <input type="number" id="configMinShopShiftsPerWeek" min="0" max="50" value="0">
+                            <span class="config-hint">（0表示无要求）</span>
+                        </div>
+                    </div>
+
+                    <div class="config-section">
+                        <h4>📚 年级权重配置</h4>
+                        <div class="config-row">
+                            <label>大一占比（%）：</label>
+                            <input type="number" id="configGrade1Weight" min="0" max="100" value="30">
+                        </div>
+                        <div class="config-row">
+                            <label>大二占比（%）：</label>
+                            <input type="number" id="configGrade2Weight" min="0" max="100" value="40">
+                        </div>
+                        <div class="config-row">
+                            <label>大三及以上占比（%）：</label>
+                            <input type="number" id="configGrade3Weight" min="0" max="100" value="30">
+                        </div>
+                        <div class="config-row">
+                            <label>严格匹配年级比例：</label>
+                            <input type="checkbox" id="configStrictGradeMatch" checked>
+                            <span class="config-hint">（开启后会强制调整年级比例）</span>
+                        </div>
+                        <p class="config-hint">💡 注：三个年级占比之和应等于100%</p>
+                    </div>
+
+                    <div class="config-section">
+                        <h4>⏰ 时间段配置</h4>
+                        <div class="config-row">
+                            <label>是否包含周末：</label>
+                            <input type="checkbox" id="configIncludeWeekend" checked>
+                        </div>
+                    </div>
+
+                    <div class="config-section">
+                        <h4>🎯 排班优化权重</h4>
+                        <div class="config-row">
+                            <label>覆盖率权重：</label>
+                            <input type="range" id="configCoverageWeight" min="1" max="100" value="100">
+                            <span id="configCoverageWeightValue">100</span>
+                        </div>
+                        <div class="config-row">
+                            <label>工作量均衡权重：</label>
+                            <input type="range" id="configBalanceWeight" min="1" max="100" value="50">
+                            <span id="configBalanceWeightValue">50</span>
+                        </div>
+                        <div class="config-row">
+                            <label>年级匹配权重：</label>
+                            <input type="range" id="configGradeWeight" min="1" max="100" value="40">
+                            <span id="configGradeWeightValue">40</span>
+                        </div>
+                        <div class="config-row">
+                            <label>避免跨店值班权重：</label>
+                            <input type="range" id="configCrossShopWeight" min="1" max="100" value="30">
+                            <span id="configCrossShopWeightValue">30</span>
+                        </div>
+                        <div class="config-row">
+                            <label>人数均匀性权重：</label>
+                            <input type="range" id="configPeopleBalanceWeight" min="1" max="100" value="30">
+                            <span id="configPeopleBalanceWeightValue">30</span>
+                        </div>
+                        <div class="config-row">
+                            <label>避免连续值班权重：</label>
+                            <input type="range" id="configAvoidConsecutiveWeight" min="1" max="100" value="20">
+                            <span id="configAvoidConsecutiveWeightValue">20</span>
+                        </div>
+                    </div>
+
+                    <div class="config-section">
+                        <h4>🔬 算法参数</h4>
+                        <div class="config-row">
+                            <label>最大迭代次数：</label>
+                            <input type="number" id="configMaxIterations" min="100" max="5000" value="2000">
+                            <span class="config-hint">（更多迭代=更优结果，但更慢）</span>
+                        </div>
+                        <div class="config-row">
+                            <label>降温速率：</label>
+                            <input type="number" id="configCoolingRate" min="0.9" max="0.999" step="0.001" value="0.99">
+                            <span class="config-hint">（0.9-0.999，越接近1收敛越慢但更精确）</span>
+                        </div>
+                        <div class="config-row">
+                            <label>提前终止迭代次数：</label>
+                            <input type="number" id="configEarlyStopIterations" min="50" max="1000" value="300">
+                            <span class="config-hint">（连续无改进的次数后提前终止）</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="resetConfig()">重置默认</button>
+                    <button class="btn btn-primary" onclick="saveConfig()">保存配置</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 统计信息 -->
+        <section class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-label">学生总数</div>
+                <div class="stat-value" id="totalStudents">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">A区班次</div>
+                <div class="stat-value" id="totalShiftsA">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">B区班次</div>
+                <div class="stat-value" id="totalShiftsB">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">覆盖率</div>
+                <div class="stat-value" id="coverageRate">0%</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">未满足时段</div>
+                <div class="stat-value" id="unfulfilledSlots">0</div>
+            </div>
+        </section>
+
+        <!-- 主内容区 -->
+        <section class="card content-card">
+            <div class="tabs">
+                <button
+                    class="tab-btn active"
+                    data-tab="students"
+                    onclick="switchTab('students')"
+                >
+                    学生数据
+                </button>
+                <button
+                    class="tab-btn"
+                    data-tab="available"
+                    onclick="switchTab('available')"
+                >
+                    空课表
+                </button>
+                <button
+                    class="tab-btn"
+                    data-tab="result"
+                    onclick="switchTab('result')"
+                >
+                    排班结果
+                </button>
+            </div>
+
+            <div class="tab-content">
+                <!-- 学生数据标签页 -->
+                <div id="tab-students" class="tab-pane active">
+                    <div id="studentsEmpty" class="empty-state">
+                        暂无学生数据，请导入
+                    </div>
+
+                    <div id="studentsTable" class="table-container" style="display: none;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>序号</th>
+                                    <th>姓名</th>
+                                    <th>年级</th>
+                                    <th>空课数量</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="studentsTableBody">
+                                <!-- 动态生成 -->
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- 学生空课详情弹窗 -->
+                    <div id="studentDetailModal" class="modal" style="display: none;">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h3 id="studentDetailTitle">学生空课详情</h3>
+                                <button class="modal-close" onclick="closeStudentDetail()">&times;</button>
+                            </div>
+                            <div class="modal-body">
+                                <div class="time-block-container">
+                                    <div class="time-block">
+                                        <h3 class="block-title">周一到周五</h3>
+                                        <table>
+                                            <thead>
+                                                <tr>
+                                                    <th>时段</th>
+                                                    <th>时间</th>
+                                                    <th>周一</th>
+                                                    <th>周二</th>
+                                                    <th>周三</th>
+                                                    <th>周四</th>
+                                                    <th>周五</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="detailWeekdayTableBody"></tbody>
+                                        </table>
+                                    </div>
+                                    <div class="time-block">
+                                        <h3 class="block-title">周末</h3>
+                                        <table>
+                                            <thead>
+                                                <tr>
+                                                    <th>时段</th>
+                                                    <th>时间</th>
+                                                    <th>周六</th>
+                                                    <th>周日</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="detailWeekendTableBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 编辑学生姓名弹窗 -->
+                    <div id="editStudentModal" class="modal" style="display: none;">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h3>编辑学生信息</h3>
+                                <button class="modal-close" onclick="closeEditStudent()">&times;</button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" id="editStudentOriginalName" />
+                                <div class="config-row">
+                                    <label for="editStudentName">姓名：</label>
+                                    <input type="text" id="editStudentName" class="config-input" placeholder="请输入姓名" />
+                                </div>
+                                <div class="config-row">
+                                    <label for="editStudentGrade">年级：</label>
+                                    <select id="editStudentGrade" class="config-input">
+                                        <option value="大一">大一</option>
+                                        <option value="大二">大二</option>
+                                        <option value="大三">大三</option>
+                                        <option value="大四">大四</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button class="btn btn-secondary" onclick="closeEditStudent()">取消</button>
+                                <button class="btn btn-primary" onclick="saveEditStudent()">保存</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 人员管理弹窗（用于排班和空课表） -->
+                    <div id="slotPersonModal" class="modal" style="display: none;">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h3 id="slotPersonModalTitle">管理时段人员</h3>
+                                <button class="modal-close" onclick="closeSlotPersonModal()">&times;</button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" id="slotPersonModalShop" />
+                                <input type="hidden" id="slotPersonModalSlotId" />
+                                
+                                <div class="config-section">
+                                    <h4>当前人员</h4>
+                                    <div id="slotPersonModalCurrentList" class="person-list">
+                                        <!-- 动态生成 -->
+                                    </div>
+                                </div>
+                                
+                                <div class="config-section">
+                                    <h4>添加人员</h4>
+                                    <select id="slotPersonModalStudentSelect" class="config-input">
+                                        <!-- 动态生成 -->
+                                    </select>
+                                    <button class="btn btn-primary" onclick="addPersonToSlot()">添加</button>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button class="btn btn-secondary" onclick="closeSlotPersonModal()">关闭</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 空课表标签页 -->
+                <div id="tab-available" class="tab-pane">
+                    <div id="availableEmpty" class="empty-state">
+                        暂无学生数据，请先导入学生数据
+                    </div>
+
+                    <div id="availableTable" class="table-container" style="display: none;">
+                        <div class="action-bar" style="margin-bottom: 16px;">
+                            <button class="btn btn-primary" onclick="generateAvailableTable()">生成空课表</button>
+                            <button class="btn btn-warning" onclick="toggleEditMode('available')" id="btnToggleAvailableEdit" disabled>进入编辑模式</button>
+                            <button class="btn btn-success" onclick="exportAvailableToExcel()" id="btnExportAvailable" disabled>导出Excel</button>
+                            <button class="btn btn-info" onclick="exportAvailableToPng()" id="btnExportAvailablePng" disabled>导出PNG</button>
+                        </div>
+                        <div id="availableTableBody" contenteditable="true" class="editable-schedule">
+                            <!-- 动态生成 -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 排班结果标签页 -->
+                <div id="tab-result" class="tab-pane">
+                    <div id="resultEmpty" class="empty-state">
+                        暂无排班结果，请先生成排班
+                    </div>
+
+                    <!-- 排班进度 -->
+                    <div id="schedulingProgress" class="scheduling-progress" style="display: none;">
+                        <div class="progress-header">
+                            <h3>正在生成排班...</h3>
+                            <div class="progress-info">
+                                <span id="progressStep">初始化中</span>
+                                <span id="progressPercent">0%</span>
+                            </div>
+                        </div>
+                        <div class="progress-bar">
+                            <div class="progress-fill" id="progressFill"></div>
+                        </div>
+                        <div class="progress-log" id="progressLog"></div>
+                    </div>
+
+                    <!-- 排班结果 -->
+                    <div id="resultTable" class="table-container" style="display: none;">
+                        <div class="action-bar" style="margin-bottom: 16px;">
+                            <button class="btn btn-warning" onclick="toggleEditMode('schedule')" id="btnToggleScheduleEdit">进入编辑模式</button>
+                            <button class="btn btn-info" onclick="exportScheduleToPng()" id="btnExportPng" disabled>导出PNG</button>
+                        </div>
+                        <div class="shop-results">
+                            <div class="shop-result">
+                                <div class="shop-header">
+                                    <h3 class="shop-title">A区值班表</h3>
+                                    <button class="btn btn-info btn-sm" onclick="exportShopScheduleToPng('A')" id="btnExportShopAPng" disabled>导出PNG</button>
+                                </div>
+                                <div id="resultTableBodyA" contenteditable="true" class="editable-schedule">
+                                    <!-- 动态生成 -->
+                                </div>
+                            </div>
+                            <div class="shop-result">
+                                <div class="shop-header">
+                                    <h3 class="shop-title">B区值班表</h3>
+                                    <button class="btn btn-info btn-sm" onclick="exportShopScheduleToPng('B')" id="btnExportShopBPng" disabled>导出PNG</button>
+                                </div>
+                                <div id="resultTableBodyB" contenteditable="true" class="editable-schedule">
+                                    <!-- 动态生成 -->
+                                </div>
+                            </div>
+                        </div>
+</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script src="js/scheduleEngine.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
